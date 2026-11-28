@@ -14,12 +14,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.2.1
-      - name: Build
+      - name: Cari project
         run: |
-          if [ -f spotify-lyrics-mod.zip ]; then unzip -oq spotify-lyrics-mod.zip; fi
-          cd m
-          gradle build --no-daemon
+          ZIP=$(find . -name "*.zip" -not -path "./.git/*" | head -n 1)
+          if [ -z "$(find . -name build.gradle -not -path './.git/*')" ] && [ -n "$ZIP" ]; then
+            echo "Ekstrak $ZIP"
+            unzip -oq "$ZIP"
+          fi
+          GRADLE_FILE=$(find . -name build.gradle -not -path './.git/*' | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "build.gradle tidak ketemu. Isi repo:"
+            find . -not -path './.git/*' | head -n 50
+            exit 1
+          fi
+          DIR=$(dirname "$GRADLE_FILE")
+          echo "Project ada di: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+      - name: Ringkasan error
+        if: failure()
+        run: |
+          {
+            echo "### Error build"
+            echo '```'
+            grep -E -A3 "error:|What went wrong|Could not|FAILED" build.log | head -n 70 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: spotify-lyrics-jar
-          path: m/build/libs/*.jar
+          path: "**/build/libs/*.jar"
