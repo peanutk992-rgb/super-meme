@@ -1,1 +1,72 @@
+# Simpan sebagai: .github/workflows/build-launcher.yml
+# Membangun APK launcher Minecraft Java untuk Android dari source open-source.
+# Default: Amethyst-Android (penerus PojavLauncher, yang sudah di-archive).
 
+name: Build Minecraft Java Launcher (Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repo sumber launcher
+        default: AngelAuraMC/Amethyst-Android
+      ref:
+        description: Branch atau tag
+        default: v3_openjdk
+      release:
+        description: Upload APK ke GitHub Releases juga
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Ambil source launcher
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+
+      - name: Pasang JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Terima lisensi Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Generate daftar bahasa (jika skripnya ada)
+        run: '[ -f scripts/languagelist_updater.sh ] && bash scripts/languagelist_updater.sh || true'
+
+      - name: Build APK debug
+        run: |
+          chmod +x gradlew
+          ./gradlew :app_pojavlauncher:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK sebagai artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: minecraft-java-launcher-apk
+          path: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Rilis APK ke GitHub Releases
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SRC_REPO: ${{ inputs.repo }}
+          SRC_REF: ${{ inputs.ref }}
+        run: |
+          gh release create "launcher-${{ github.run_number }}" \
+            app_pojavlauncher/build/outputs/apk/debug/*.apk \
+            --repo "${{ github.repository }}" \
+            --title "Launcher build #${{ github.run_number }}" \
+            --notes "Dibangun dari ${SRC_REPO}@${SRC_REF}"
